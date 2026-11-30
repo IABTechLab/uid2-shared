@@ -28,6 +28,9 @@ public class Audit {
         private static final int TRACE_ID_MAX_LENGTH = 250;
         private static final int INSTANCE_ID_MAX_LENGTH = 100;
         private static final Pattern UID2_KEY_PATTERN = Pattern.compile("(UID2|EUID)-[A-Za-z]-[A-Za-z]-[A-Za-z0-9_.-]{11,}");
+        // A key match needs its 9-character prefix plus 11 more characters, so checking this far past the
+        // logged length catches any key that starts inside the logged part.
+        private static final int SECRET_CHECK_MARGIN = 20;
 
         private final Instant timestamp;
         private final String logType;
@@ -69,15 +72,15 @@ public class Audit {
                     .put("method", method)
                     .put("endpoint", endpoint);
 
-            if (traceId != null && validateId(traceId, "trace_id")) {
+            if (traceId != null && validateId(truncate(traceId, TRACE_ID_MAX_LENGTH + SECRET_CHECK_MARGIN), "trace_id")) {
                 json.put("trace_id", truncate(traceId, TRACE_ID_MAX_LENGTH));
             }
 
-            if (uidTraceId != null && validateId(uidTraceId, "uid_trace_id")) {
+            if (uidTraceId != null && validateId(truncate(uidTraceId, TRACE_ID_MAX_LENGTH + SECRET_CHECK_MARGIN), "uid_trace_id")) {
                 json.put("uid_trace_id", truncate(uidTraceId, TRACE_ID_MAX_LENGTH));
             }
 
-            if (uidInstanceId != null && validateId(uidInstanceId, "uid_instance_id")) {
+            if (uidInstanceId != null && validateId(truncate(uidInstanceId, INSTANCE_ID_MAX_LENGTH + SECRET_CHECK_MARGIN), "uid_instance_id")) {
                 json.put("uid_instance_id", truncate(uidInstanceId, INSTANCE_ID_MAX_LENGTH));
             }
             actor.put("id", this.getLogIdentifier(json));
@@ -101,7 +104,7 @@ public class Audit {
             for (String key : jsonObject.fieldNames()) {
                 String val = jsonObject.getString(key);
 
-                if (!validateNoSecrets(val, String.format("%s.%s", propertyName, key))) {
+                if (!validateNoSecrets(truncate(val, PARAMETER_MAX_LENGTH + SECRET_CHECK_MARGIN), String.format("%s.%s", propertyName, key))) {
                     keysToRemove.add(key);
                     continue;
                 }

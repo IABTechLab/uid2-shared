@@ -421,13 +421,13 @@ public class AuditTest {
 
     @Test
     public void testSecretAcrossTruncationPointIsRemoved() {
-        String valueWithSecretAtCutoff = "a".repeat(990) + UID_SECRET;
         Mockito.when(mockRequest.method()).thenReturn(HttpMethod.POST);
-        Mockito.when(mockRequest.getHeader(AMZN_TRACE_ID_HEADER)).thenReturn("a".repeat(240) + UID_SECRET);
-        AuditParams params = new AuditParams(Arrays.asList("name", "location"), null);
+        Mockito.when(mockRequest.getHeader(AMZN_TRACE_ID_HEADER)).thenReturn("a".repeat(249) + UID_SECRET);
+        AuditParams params = new AuditParams(Arrays.asList("name", "description", "location"), null);
 
         MultiMap queryParams = MultiMap.caseInsensitiveMultiMap();
-        queryParams.add("name", valueWithSecretAtCutoff);
+        queryParams.add("name", "a".repeat(999) + UID_SECRET);
+        queryParams.add("description", "b".repeat(1500) + UID_SECRET);
         queryParams.add("location", "seattle");
 
         Mockito.when(mockCtx.request().params()).thenReturn(queryParams);
@@ -437,10 +437,11 @@ public class AuditTest {
                 .map(ILoggingEvent::getFormattedMessage)
                 .toList();
 
-        assertThat(messages).anyMatch(msg -> msg.contains("seattle"));
-        assertThat(messages).noneMatch(msg -> msg.contains("UID2-O-P-"));
+        assertThat(messages).anyMatch(msg -> msg.contains("seattle") && msg.contains("b".repeat(1000)));
+        assertThat(messages).noneMatch(msg -> msg.contains("UID2-") || msg.contains("aU"));
         assertThat(listAppender.list).anyMatch(event -> event.getLevel() == Level.ERROR
                 && event.getFormattedMessage().contains("Secret found in the audit log: query_params.name. ")
+                && !event.getFormattedMessage().contains("Secret found in the audit log: query_params.description. ")
                 && event.getFormattedMessage().contains("Malformed trace_id found in the audit log: it contains secrets. "));
     }
 
