@@ -39,6 +39,9 @@ public class AttestationRequest {
             return aReq;
         } catch (CborException ce) {
             throw new AttestationClientException(ce.getMessage(), AttestationFailure.BAD_FORMAT);
+        } catch (RuntimeException e) {
+            // Well-formed CBOR with an unexpected structure or field type
+            throw new AttestationClientException("malformed attestation request", AttestationFailure.BAD_FORMAT);
         }
     }
 

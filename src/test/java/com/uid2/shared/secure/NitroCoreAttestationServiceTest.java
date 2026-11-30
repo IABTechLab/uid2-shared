@@ -116,19 +116,38 @@ public class NitroCoreAttestationServiceTest {
         assertEquals(AttestationFailure.BAD_CERTIFICATE, attest(leaf, leafKey, List.of(root, intermediate)).getFailure());
     }
 
+    @Test
+    void rejectsRequestThatIsNotCoseSign1() throws Exception {
+        assertEquals(AttestationFailure.BAD_FORMAT, attest(cbor(new UnicodeString("not-cose"))).getFailure());
+    }
+
+    @Test
+    void rejectsDocumentWithWrongFieldType() throws Exception {
+        KeyPair leafKey = newKeyPair();
+        X509Certificate leaf = issue("CN=test-leaf", leafKey, "CN=test-intermediate", intermediateKey, false, notExpired());
+        Map doc = document(leaf, List.of(root, intermediate));
+        doc.put(new UnicodeString("certificate"), new UnicodeString("not-a-certificate"));
+
+        assertEquals(AttestationFailure.BAD_FORMAT, attest(signDocument(doc, leafKey)).getFailure());
+    }
+
     private static AttestationResult attest(X509Certificate leaf, KeyPair leafKey, List<X509Certificate> cabundle) throws Exception {
+        return attest(signDocument(document(leaf, cabundle), leafKey));
+    }
+
+    private static AttestationResult attest(byte[] request) {
         NitroCoreAttestationService service = new NitroCoreAttestationService(() -> root, ATTESTATION_URL);
         service.addIdentifier(NitroEnclaveIdentifier.fromRaw(PCR0));
 
         AtomicReference<AttestationResult> result = new AtomicReference<>();
-        service.attest(coseSign1(leaf, leafKey, cabundle), null, ar -> {
+        service.attest(request, null, ar -> {
             assertTrue(ar.succeeded(), () -> String.valueOf(ar.cause()));
             result.set(ar.result());
         });
         return result.get();
     }
 
-    private static byte[] coseSign1(X509Certificate leaf, KeyPair leafKey, List<X509Certificate> cabundle) throws Exception {
+    private static Map document(X509Certificate leaf, List<X509Certificate> cabundle) throws Exception {
         Map pcrs = new Map();
         pcrs.put(new UnsignedInteger(0), new ByteString(PCR0));
         Array bundle = new Array();
@@ -144,6 +163,10 @@ public class NitroCoreAttestationServiceTest {
         doc.put(new UnicodeString("cabundle"), bundle);
         doc.put(new UnicodeString("public_key"), new ByteString(new byte[]{1}));
         doc.put(new UnicodeString("user_data"), new ByteString(ATTESTATION_URL.getBytes()));
+        return doc;
+    }
+
+    private static byte[] signDocument(Map doc, KeyPair leafKey) throws Exception {
 
         Map protectedHeader = new Map();
         protectedHeader.put(new UnsignedInteger(1), new NegativeInteger(-35));
