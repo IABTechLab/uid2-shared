@@ -27,6 +27,7 @@ public class Audit {
         private static final int REQUEST_BODY_MAX_LENGTH = 10000;
         private static final int TRACE_ID_MAX_LENGTH = 250;
         private static final int INSTANCE_ID_MAX_LENGTH = 100;
+        private static final Pattern UID2_KEY_PATTERN = Pattern.compile("(UID2|EUID)-[A-Za-z]-[A-Za-z]-[A-Za-z0-9_.-]{11,}");
 
         private final Instant timestamp;
         private final String logType;
@@ -51,10 +52,10 @@ public class Audit {
             this.status = builder.status;
             this.method = builder.method;
             this.endpoint = builder.endpoint;
-            this.traceId = truncate(builder.traceId, TRACE_ID_MAX_LENGTH);
+            this.traceId = builder.traceId;
             this.actor = builder.actor;
-            this.uidTraceId = truncate(builder.uidTraceId, TRACE_ID_MAX_LENGTH);
-            this.uidInstanceId = truncate(builder.uidInstanceId, INSTANCE_ID_MAX_LENGTH);
+            this.uidTraceId = builder.uidTraceId;
+            this.uidInstanceId = builder.uidInstanceId;
             this.queryParams = builder.queryParams;
             this.requestBody = builder.requestBody;
         }
@@ -69,15 +70,15 @@ public class Audit {
                     .put("endpoint", endpoint);
 
             if (traceId != null && validateId(traceId, "trace_id")) {
-                json.put("trace_id", traceId);
+                json.put("trace_id", truncate(traceId, TRACE_ID_MAX_LENGTH));
             }
 
             if (uidTraceId != null && validateId(uidTraceId, "uid_trace_id")) {
-                json.put("uid_trace_id", uidTraceId);
+                json.put("uid_trace_id", truncate(uidTraceId, TRACE_ID_MAX_LENGTH));
             }
 
             if (uidInstanceId != null && validateId(uidInstanceId, "uid_instance_id")) {
-                json.put("uid_instance_id", uidInstanceId);
+                json.put("uid_instance_id", truncate(uidInstanceId, INSTANCE_ID_MAX_LENGTH));
             }
             actor.put("id", this.getLogIdentifier(json));
             if (validateJsonObjectParams(actor, "actor")) {
@@ -100,14 +101,15 @@ public class Audit {
             for (String key : jsonObject.fieldNames()) {
                 String val = jsonObject.getString(key);
 
+                if (!validateNoSecrets(val, String.format("%s.%s", propertyName, key))) {
+                    keysToRemove.add(key);
+                    continue;
+                }
+
                 if (val != null && val.length() > PARAMETER_MAX_LENGTH) {
                     val = val.substring(0, PARAMETER_MAX_LENGTH);
                     toJsonValidationErrorMessageBuilder.append(String.format(
                             "The %s is too long in the audit log: %s. ", propertyName, key));
-                }
-
-                if (!validateNoSecrets(val, String.format("%s.%s", propertyName, key))) {
-                    keysToRemove.add(key);
                 }
 
                 jsonObject.put(key, val);
@@ -171,8 +173,7 @@ public class Audit {
             if (fieldValue == null || fieldValue.isEmpty()) {
                 return true;
             }
-            Pattern uid2_key_pattern = Pattern.compile("(UID2|EUID)-[A-Za-z]-[A-Za-z]-[A-Za-z0-9_.-]{11,}");
-            Matcher matcher = uid2_key_pattern.matcher(fieldValue);
+            Matcher matcher = UID2_KEY_PATTERN.matcher(fieldValue);
             if(matcher.find()) {
                 toJsonValidationErrorMessageBuilder.append(String.format("Secret found in the audit log: %s. ", propertyName));
                 return false;
