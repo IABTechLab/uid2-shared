@@ -71,10 +71,16 @@ public class AttestationRequest {
             PKIXParameters pkixParameters = new PKIXParameters(createTrustAnchors(rootCertificate));
             pkixParameters.setRevocationEnabled(false);
             cpv.validate(certPath, pkixParameters);
-            return true;
+            return isSigningLeaf((X509Certificate) certPath.getCertificates().get(0));
         } catch (Exception e) {
             return false;
         }
+    }
+
+    // The document signer must be an end-entity certificate with digitalSignature key usage.
+    private static boolean isSigningLeaf(X509Certificate leaf) {
+        boolean[] keyUsage = leaf.getKeyUsage();
+        return leaf.getBasicConstraints() == -1 && keyUsage != null && keyUsage[0];
     }
 
     public boolean verifyData() {

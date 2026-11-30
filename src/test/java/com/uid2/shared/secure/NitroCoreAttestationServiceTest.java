@@ -98,6 +98,24 @@ public class NitroCoreAttestationServiceTest {
         assertEquals(AttestationFailure.BAD_CERTIFICATE, attest(leaf, leafKey, List.of(root, intermediate)).getFailure());
     }
 
+    @Test
+    void rejectsLeafThatIsCa() throws Exception {
+        KeyPair leafKey = newKeyPair();
+        X509Certificate leaf = issue("CN=test-leaf", leafKey, "CN=test-intermediate", intermediateKey, true,
+                KeyUsage.digitalSignature | KeyUsage.keyCertSign, notExpired());
+
+        assertEquals(AttestationFailure.BAD_CERTIFICATE, attest(leaf, leafKey, List.of(root, intermediate)).getFailure());
+    }
+
+    @Test
+    void rejectsLeafWithoutDigitalSignatureUsage() throws Exception {
+        KeyPair leafKey = newKeyPair();
+        X509Certificate leaf = issue("CN=test-leaf", leafKey, "CN=test-intermediate", intermediateKey, false,
+                KeyUsage.keyAgreement, notExpired());
+
+        assertEquals(AttestationFailure.BAD_CERTIFICATE, attest(leaf, leafKey, List.of(root, intermediate)).getFailure());
+    }
+
     private static AttestationResult attest(X509Certificate leaf, KeyPair leafKey, List<X509Certificate> cabundle) throws Exception {
         NitroCoreAttestationService service = new NitroCoreAttestationService(() -> root, ATTESTATION_URL);
         service.addIdentifier(NitroEnclaveIdentifier.fromRaw(PCR0));
@@ -151,12 +169,17 @@ public class NitroCoreAttestationServiceTest {
 
     private static X509Certificate issue(String subject, KeyPair subjectKey, String issuer, KeyPair issuerKey,
                                          boolean isCa, Date[] validity) throws Exception {
+        int keyUsage = isCa ? KeyUsage.keyCertSign | KeyUsage.cRLSign : KeyUsage.digitalSignature;
+        return issue(subject, subjectKey, issuer, issuerKey, isCa, keyUsage, validity);
+    }
+
+    private static X509Certificate issue(String subject, KeyPair subjectKey, String issuer, KeyPair issuerKey,
+                                         boolean isCa, int keyUsage, Date[] validity) throws Exception {
         X509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
                 new X500Name(issuer), BigInteger.valueOf(SERIAL.getAndIncrement()), validity[0], validity[1],
                 new X500Name(subject), subjectKey.getPublic());
         builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(isCa));
-        builder.addExtension(Extension.keyUsage, true,
-                new KeyUsage(isCa ? KeyUsage.keyCertSign | KeyUsage.cRLSign : KeyUsage.digitalSignature));
+        builder.addExtension(Extension.keyUsage, true, new KeyUsage(keyUsage));
         return new JcaX509CertificateConverter().getCertificate(
                 builder.build(new JcaContentSignerBuilder("SHA384withECDSA").build(issuerKey.getPrivate())));
     }
