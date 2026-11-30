@@ -164,7 +164,7 @@ public class Audit {
 
             if (sanitizedRequestBody.length() > REQUEST_BODY_MAX_LENGTH) {
                 sanitizedRequestBody = sanitizedRequestBody.substring(0, REQUEST_BODY_MAX_LENGTH);
-                toJsonValidationErrorMessageBuilder.append("Request body is too long in the audit log: %s. ");
+                toJsonValidationErrorMessageBuilder.append("Request body is too long in the audit log. ");
             }
             return sanitizedRequestBody;
         }

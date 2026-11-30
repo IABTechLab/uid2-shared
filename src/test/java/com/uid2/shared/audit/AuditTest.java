@@ -23,11 +23,12 @@ import io.vertx.core.net.SocketAddress;
 import static com.uid2.shared.audit.Audit.UID_INSTANCE_ID_HEADER;
 import static com.uid2.shared.audit.Audit.UID_TRACE_ID_HEADER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.http.HttpMethod;
 
+import java.time.Duration;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -48,7 +49,7 @@ public class AuditTest {
     private String UID_INSTANCE_ID_FROM_INTEG = "uid2-integ-use2-operator-dfb4bd68d-v9p6t-a2cf5882f000d7b2";
     private String UID_INSTANCE_ID_FROM_PROD = "uid2-prod-use2-operator-6bb87b7fd-n4smk-90527e73fbffa91c";
     private String UID_INSTANCE_ID_FROM_AWS = "aws-aasdadada-ami-12312311321-v9p6t-a2cf5882f000d7b2";
-    private String MALFORMED_ID = "uid2-prod-SELECT * FROM usersUID2-O-P-AB12cd34EF-zyX9_abCDEFghijklMNOPQRSTuvwxYZ0123";
+    private String MALFORMED_ID = "uid2-prod-" + UID_SECRET;
     private String FULL_AMZN_TRACE_ID = "Self=1-6825017b-2321f2302b5ea904340c1cfb;Root=1-6825017b-2321f2302b5ea904340c1cff;Parent=53995c3f42cd8ad8;Sampled=1";
 
 
@@ -169,9 +170,9 @@ public class AuditTest {
     }
 
     @Test
-    public void testLongBodyFieldIsTruncatedBeforeValidation() throws JsonProcessingException {
+    public void testLongBodyFieldIsTruncated() throws JsonProcessingException {
         Mockito.when(mockRequest.method()).thenReturn(HttpMethod.POST);
-        AuditParams params = new AuditParams(Collections.emptyList(), List.of("application_name", "application_version", "operator_type", "components.uid2-attestation-api", "components.uid2-shared"));
+        AuditParams params = new AuditParams(List.of(), List.of("application_name", "application_version", "operator_type", "components.uid2-attestation-api", "components.uid2-shared"));
 
         RequestBody mockBody = Mockito.mock(RequestBody.class);
         JsonObject json = new JsonObject()
@@ -182,11 +183,8 @@ public class AuditTest {
         Mockito.when(mockCtx.body()).thenReturn(mockBody);
         Mockito.when(mockBody.buffer()).thenReturn(Buffer.buffer(json.toString()));
 
-        long start = System.nanoTime();
-        new Audit("core").log(mockCtx, params);
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
-
-        assertThat(elapsedMs).isLessThan(500);
+        Audit audit = new Audit("core");
+        assertTimeoutPreemptively(Duration.ofMillis(500), () -> audit.log(mockCtx, params));
 
         ILoggingEvent infoEvent = listAppender.list.stream()
                 .filter(event -> event.getLevel() == Level.INFO)
