@@ -130,6 +130,7 @@ public class AttestationDocument {
 
     // Leaf first, then intermediates. cabundle is ordered [root, intermediate_1..N]; its root is
     // omitted because callers validate against their own pinned root as the trust anchor.
+    // See https://docs.aws.amazon.com/enclaves/latest/user/verify-root.html
     public CertPath getCertPath() throws CertificateException {
         if (this.certificate == null || this.cabundle == null || this.cabundle.isEmpty()) {
             throw new CertificateException("attestation document is missing certificate or cabundle");
