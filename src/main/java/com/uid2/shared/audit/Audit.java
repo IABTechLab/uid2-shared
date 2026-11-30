@@ -23,6 +23,15 @@ public class Audit {
 
 
     static class AuditRecord {
+        private static final int PARAMETER_MAX_LENGTH = 1000;
+        private static final int REQUEST_BODY_MAX_LENGTH = 10000;
+        private static final int TRACE_ID_MAX_LENGTH = 250;
+        private static final int INSTANCE_ID_MAX_LENGTH = 100;
+        private static final Pattern UID2_KEY_PATTERN = Pattern.compile("(UID2|EUID)-[A-Za-z]-[A-Za-z]-[A-Za-z0-9_.-]{11,}");
+        // A key match needs its 9-character prefix plus 11 more characters, so checking this far past the
+        // logged length catches any key that starts inside the logged part.
+        private static final int SECRET_CHECK_MARGIN = 20;
+
         private final Instant timestamp;
         private final String logType;
         private final String source;
@@ -33,7 +42,7 @@ public class Audit {
         private final JsonObject actor;
         private final String uidTraceId;
         private final JsonObject queryParams;
-        private String uidInstanceId;
+        private final String uidInstanceId;
         private final String requestBody;
         private final StringBuilder toJsonValidationErrorMessageBuilder = new StringBuilder();
         @Getter
@@ -63,19 +72,16 @@ public class Audit {
                     .put("method", method)
                     .put("endpoint", endpoint);
 
-            if (traceId != null && validateId(traceId, "trace_id")) {
-                json.put("trace_id", traceId);
+            if (traceId != null && validateId(truncate(traceId, TRACE_ID_MAX_LENGTH + SECRET_CHECK_MARGIN), "trace_id")) {
+                json.put("trace_id", truncate(traceId, TRACE_ID_MAX_LENGTH));
             }
 
-            if (uidTraceId != null && validateId(uidTraceId, "uid_trace_id")) {
-                json.put("uid_trace_id", uidTraceId);
+            if (uidTraceId != null && validateId(truncate(uidTraceId, TRACE_ID_MAX_LENGTH + SECRET_CHECK_MARGIN), "uid_trace_id")) {
+                json.put("uid_trace_id", truncate(uidTraceId, TRACE_ID_MAX_LENGTH));
             }
 
-            if (uidInstanceId != null && validateId(uidInstanceId, "uid_instance_id")) {
-                if (uidInstanceId.length() > 100) {
-                    uidInstanceId = uidInstanceId.substring(0, 100);
-                }
-                json.put("uid_instance_id", uidInstanceId);
+            if (uidInstanceId != null && validateId(truncate(uidInstanceId, INSTANCE_ID_MAX_LENGTH + SECRET_CHECK_MARGIN), "uid_instance_id")) {
+                json.put("uid_instance_id", truncate(uidInstanceId, INSTANCE_ID_MAX_LENGTH));
             }
             actor.put("id", this.getLogIdentifier(json));
             if (validateJsonObjectParams(actor, "actor")) {
@@ -98,16 +104,13 @@ public class Audit {
             for (String key : jsonObject.fieldNames()) {
                 String val = jsonObject.getString(key);
 
-                boolean containsNoSecret = validateNoSecrets(val, String.format("%s.%s", propertyName, key));
-                boolean containsNoSQL = validateNoSQL(val, String.format("%s.%s", propertyName, key));
-
-                if (!(containsNoSecret && containsNoSQL)) {
+                if (!validateNoSecrets(truncate(val, PARAMETER_MAX_LENGTH + SECRET_CHECK_MARGIN), String.format("%s.%s", propertyName, key))) {
                     keysToRemove.add(key);
+                    continue;
                 }
 
-                int parameter_max_length = 1000;
-                if (val != null && val.length() > parameter_max_length) {
-                    val = val.substring(0, parameter_max_length);
+                if (val != null && val.length() > PARAMETER_MAX_LENGTH) {
+                    val = val.substring(0, PARAMETER_MAX_LENGTH);
                     toJsonValidationErrorMessageBuilder.append(String.format(
                             "The %s is too long in the audit log: %s. ", propertyName, key));
                 }
@@ -162,10 +165,9 @@ public class Audit {
 
             }
 
-            int request_body_max_length = 10000;
-            if (sanitizedRequestBody.length() > request_body_max_length) {
-                sanitizedRequestBody = sanitizedRequestBody.substring(0, request_body_max_length);
-                toJsonValidationErrorMessageBuilder.append("Request body is too long in the audit log: %s. ");
+            if (sanitizedRequestBody.length() > REQUEST_BODY_MAX_LENGTH) {
+                sanitizedRequestBody = sanitizedRequestBody.substring(0, REQUEST_BODY_MAX_LENGTH);
+                toJsonValidationErrorMessageBuilder.append("Request body is too long in the audit log. ");
             }
             return sanitizedRequestBody;
         }
@@ -174,8 +176,7 @@ public class Audit {
             if (fieldValue == null || fieldValue.isEmpty()) {
                 return true;
             }
-            Pattern uid2_key_pattern = Pattern.compile("(UID2|EUID)-[A-Za-z]-[A-Za-z]-[A-Za-z0-9_.-]{11,}");
-            Matcher matcher = uid2_key_pattern.matcher(fieldValue);
+            Matcher matcher = UID2_KEY_PATTERN.matcher(fieldValue);
             if(matcher.find()) {
                 toJsonValidationErrorMessageBuilder.append(String.format("Secret found in the audit log: %s. ", propertyName));
                 return false;
@@ -184,35 +185,16 @@ public class Audit {
             }
         }
 
-        private boolean validateNoSQL(String fieldValue, String propertyName) {
-            if (fieldValue == null || fieldValue.isEmpty()) {
-                return true;
-            }
-            Pattern sql_injection_pattern = Pattern.compile(
-                    "(?i)(\\bselect\\b\\s+.+\\s+\\bfrom\\b|\\bunion\\b\\s+\\bselect\\b|\\binsert\\b\\s+\\binto\\b|\\bdrop\\b\\s+\\btable\\b|--|#|\\bor\\b|\\band\\b|\\blike\\b|\\bin\\b\\s*\\(|;)"
-            );
-            if(sql_injection_pattern.matcher(fieldValue).find()) {
-                toJsonValidationErrorMessageBuilder.append(String.format("SQL injection found in the audit log: %s. ", propertyName));
-                return false;
-            } else {
-                return true;
-            }
-        }
-
         private boolean validateId(String uidId, String propertyName) {
-
-            
-    
             if(!validateNoSecrets(uidId, propertyName)) {
                 toJsonValidationErrorMessageBuilder.append(String.format("Malformed %s found in the audit log: it contains secrets. ", propertyName));
                 return false;
             }
-
-            if(!validateNoSQL(uidId, propertyName) ) {
-                toJsonValidationErrorMessageBuilder.append(String.format("Malformed %s found in the audit log: it contains SQL statement. ", propertyName));
-                return false;
-            }
             return true;
+        }
+
+        private static String truncate(String value, int maxLength) {
+            return value != null && value.length() > maxLength ? value.substring(0, maxLength) : value;
         }
 
         private String getLogIdentifier(JsonObject logObject) {
