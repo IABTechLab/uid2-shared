@@ -1,16 +1,17 @@
 package com.uid2.shared.secure;
 
+import com.uid2.shared.secure.gcpoidc.Environment;
 import com.uid2.shared.secure.nitro.AttestationDocument;
 import com.uid2.shared.secure.nitro.AttestationRequest;
+import com.uid2.shared.secure.nitro.IPolicyValidator;
+import com.uid2.shared.secure.nitro.PolicyValidator;
 
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.uid2.shared.util.UrlEquivalenceValidator;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
@@ -19,16 +20,16 @@ import org.slf4j.LoggerFactory;
 
 public class NitroCoreAttestationService implements ICoreAttestationService {
 
-    private final String attestationUrl;
     private final Set<NitroEnclaveIdentifier> allowedEnclaveIds;
     private final ICertificateProvider certificateProvider;
+    private final IPolicyValidator policyValidator;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NitroCoreAttestationService.class);
 
-    public NitroCoreAttestationService(ICertificateProvider certificateProvider, String attestationUrl) {
-        this.attestationUrl = attestationUrl;
+    public NitroCoreAttestationService(ICertificateProvider certificateProvider, String attestationUrl, Environment coreEnvironment) {
         this.allowedEnclaveIds = new HashSet<>();
         this.certificateProvider = certificateProvider;
+        this.policyValidator = new PolicyValidator(attestationUrl, coreEnvironment);
     }
 
     @Override
@@ -49,22 +50,11 @@ public class NitroCoreAttestationService implements ICoreAttestationService {
             return new AttestationResult(AttestationFailure.BAD_PAYLOAD);
         }
 
-        if (publicKey != null && publicKey.length > 0 && !Arrays.equals(publicKey, aDoc.getPublicKey())) {
-            return new AttestationResult(AttestationFailure.BAD_PAYLOAD);
-        }
-
         if (!aReq.verifyCertChain(certificateProvider.getRootCertificate())) {
             return new AttestationResult(AttestationFailure.BAD_CERTIFICATE);
         }
 
-        String givenAttestationUrl = aDoc.getUserDataString();
-        if (givenAttestationUrl != null && !givenAttestationUrl.isEmpty()) {
-            if (!UrlEquivalenceValidator.areUrlsEquivalent(this.attestationUrl, givenAttestationUrl)) {
-                return new AttestationResult(AttestationFailure.UNKNOWN_ATTESTATION_URL);
-            }
-        }
-
-        NitroEnclaveIdentifier id = NitroEnclaveIdentifier.fromRaw(aDoc.getPcr(0));
+        NitroEnclaveIdentifier id = policyValidator.validate(aDoc, publicKey);
         if (!allowedEnclaveIds.contains(id)) {
             return new AttestationResult(AttestationFailure.FORBIDDEN_ENCLAVE);
         }
