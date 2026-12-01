@@ -65,9 +65,9 @@ public class PolicyValidator implements IPolicyValidator {
      *                        slash, in every environment.
      * @param optOutUrl       Core's opt-out URL. A given OPTOUT_BASE_URL override must equal it exactly, ignoring one
      *                        trailing slash, in every environment.
-     * @param coreEnvironment Core's own environment. The declared environment check and the https requirement on
-     *                        optOutUrl apply only when this is {@link Environment#Production}; null (not configured)
-     *                        skips them.
+     * @param coreEnvironment Core's own environment. The declared environment check, the debug image rejection and
+     *                        the https requirement on optOutUrl apply only when this is {@link Environment#Production};
+     *                        null (not configured) skips them.
      */
     public PolicyValidator(String attestationUrl, String optOutUrl, Environment coreEnvironment) {
         if (coreEnvironment == Environment.Production && !isValidHttpsUrl(optOutUrl)) {
@@ -105,11 +105,14 @@ public class PolicyValidator implements IPolicyValidator {
         return generateEnclaveId(isDebugMode, digest, env);
     }
 
-    private static boolean checkConfidentialSpace(TokenPayload payload) throws AttestationException{
+    private boolean checkConfidentialSpace(TokenPayload payload) throws AttestationException{
         if(!payload.isConfidentialSpaceSW()){
             throw new AttestationClientException("Unexpected SW_NAME: " + payload.getSwName(), AttestationFailure.BAD_FORMAT);
         }
         var isDebugMode = payload.isDebugMode();
+        if(isDebugMode && this.coreEnvironment == Environment.Production){
+            throw new AttestationClientException("Confidential space debug image is not allowed in production. dbgstat: " + payload.getDbgStat(), AttestationFailure.BAD_FORMAT);
+        }
         if(!isDebugMode && !payload.isStableVersion()){
             throw new AttestationClientException("Confidential space image version is not stable.", AttestationFailure.BAD_FORMAT);
         }
