@@ -1,5 +1,6 @@
 package com.uid2.shared.secure;
 
+import com.uid2.shared.secure.gcpoidc.Environment;
 import com.uid2.shared.secure.nitro.AttestationDocument;
 import com.uid2.shared.secure.nitro.AttestationRequest;
 
@@ -22,13 +23,19 @@ public class NitroCoreAttestationService implements ICoreAttestationService {
     private final String attestationUrl;
     private final Set<NitroEnclaveIdentifier> allowedEnclaveIds;
     private final ICertificateProvider certificateProvider;
+    private final Environment coreEnvironment;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NitroCoreAttestationService.class);
 
-    public NitroCoreAttestationService(ICertificateProvider certificateProvider, String attestationUrl) {
+    /**
+     * @param coreEnvironment Core's own environment. Debug-mode enclaves are rejected only when this is
+     *                        {@link Environment#Production}; null (not configured) accepts them.
+     */
+    public NitroCoreAttestationService(ICertificateProvider certificateProvider, String attestationUrl, Environment coreEnvironment) {
         this.attestationUrl = attestationUrl;
         this.allowedEnclaveIds = new HashSet<>();
         this.certificateProvider = certificateProvider;
+        this.coreEnvironment = coreEnvironment;
     }
 
     @Override
@@ -64,13 +71,31 @@ public class NitroCoreAttestationService implements ICoreAttestationService {
             }
         }
 
-        NitroEnclaveIdentifier id = NitroEnclaveIdentifier.fromRaw(aDoc.getPcr(0));
+        // Nitro zeroes all PCRs for enclaves started with --debug-mode
+        byte[] pcr0 = aDoc.getPcr(0);
+        if (coreEnvironment == Environment.Production && isAllZero(pcr0)) {
+            return new AttestationResult(new AttestationClientException("Debug-mode enclave is not allowed in production", AttestationFailure.BAD_FORMAT));
+        }
+
+        NitroEnclaveIdentifier id = NitroEnclaveIdentifier.fromRaw(pcr0);
         if (!allowedEnclaveIds.contains(id)) {
             return new AttestationResult(AttestationFailure.FORBIDDEN_ENCLAVE);
         }
 
         LOGGER.info("Successfully attested aws-nitro against registered enclaves, enclave id: " + id.toString());
         return new AttestationResult(aDoc.getPublicKey(), id.toString());
+    }
+
+    private static boolean isAllZero(byte[] bytes) {
+        if (bytes == null) {
+            return false;
+        }
+        for (byte b : bytes) {
+            if (b != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
