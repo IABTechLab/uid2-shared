@@ -12,10 +12,8 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public class AttestationDocument {
 
@@ -130,18 +128,19 @@ public class AttestationDocument {
         return certificate;
     }
 
+    // Leaf first, then intermediates. cabundle is ordered [root, intermediate_1..N]; its root is
+    // omitted because callers validate against their own pinned root as the trust anchor.
+    // See https://docs.aws.amazon.com/enclaves/latest/user/verify-root.html
     public CertPath getCertPath() throws CertificateException {
+        if (this.certificate == null || this.cabundle == null || this.cabundle.isEmpty()) {
+            throw new CertificateException("attestation document is missing certificate or cabundle");
+        }
         CertificateFactory cf = CertificateFactory.getInstance("X509");
-        List<Certificate> path = this.cabundle.stream()
-                .map(b -> {
-                    try {
-                        return cf.generateCertificate(new ByteArrayInputStream(b));
-                    } catch (CertificateException e) {
-                        e.printStackTrace();
-                        return null;
-                    }
-                }).collect(Collectors.toList());
-        Collections.reverse(path);
+        List<Certificate> path = new ArrayList<>();
+        path.add(cf.generateCertificate(new ByteArrayInputStream(this.certificate)));
+        for (int i = this.cabundle.size() - 1; i >= 1; i--) {
+            path.add(cf.generateCertificate(new ByteArrayInputStream(this.cabundle.get(i))));
+        }
         return cf.generateCertPath(path);
     }
 
