@@ -53,6 +53,10 @@ public class PolicyValidator implements IPolicyValidator {
                     ENV_OPT_OUT_ENDPOINT,
                     ENV_DEBUG_MODE,
                     ENV_SKIP_VALIDATIONS
+            ),
+            Environment.Local, ImmutableList.of(
+                    ENV_CORE_ENDPOINT,
+                    ENV_OPT_OUT_ENDPOINT
             )
     );
 

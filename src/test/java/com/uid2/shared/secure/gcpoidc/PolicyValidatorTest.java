@@ -6,8 +6,10 @@ import com.uid2.shared.secure.AttestationFailure;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.HashMap;
@@ -246,8 +248,51 @@ public class PolicyValidatorTest {
                 Arguments.of("testValidationFailure_EnvironmentMismatch", Environment.Production, OPT_OUT_URL, "integ", OPT_OUT_URL,
                         badFormat, "Environment mismatch. Expected prod, given: integ"),
                 Arguments.of("testValidationFailure_EnvironmentMismatch_UnknownOptOutUrl", Environment.Production, OPT_OUT_URL, "integ", OTHER_OPT_OUT_URL,
-                        badFormat, "Environment mismatch. Expected prod, given: integ")
+                        badFormat, "Environment mismatch. Expected prod, given: integ"),
+                Arguments.of("testValidationFailure_ProdCoreDeclaredLocal", Environment.Production, OPT_OUT_URL, "local", OPT_OUT_URL,
+                        badFormat, "Environment mismatch. Expected prod, given: local"),
+                Arguments.of("testValidationSuccess_IntegCoreDeclaredLocal", Environment.Integration, OPT_OUT_URL, "local", OPT_OUT_URL, null, null),
+                Arguments.of("testValidationSuccess_CoreEnvironmentUnsetDeclaredLocal", null, OPT_OUT_URL, "local", OPT_OUT_URL, null, null),
+                Arguments.of("testValidationFailure_IntegCoreDeclaredLocalUnknownOptOutUrl", Environment.Integration, OPT_OUT_URL, "local", OTHER_OPT_OUT_URL,
+                        unknownOptOutUrl, "The given opt-out URL is unknown. Given URL: " + OTHER_OPT_OUT_URL),
+                Arguments.of("testValidationFailure_CoreEnvironmentUnsetDeclaredLocalUnknownOptOutUrl", null, OPT_OUT_URL, "local", OTHER_OPT_OUT_URL,
+                        unknownOptOutUrl, "The given opt-out URL is unknown. Given URL: " + OTHER_OPT_OUT_URL)
         );
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @EnumSource(value = Environment.class, names = "Integration")
+    public void testValidationFailure_DeclaredLocalUnknownCoreUrl(Environment coreEnvironment) {
+        var givenCoreUrl = "https://core.example.com";
+        var validator = new PolicyValidator(ATTESTATION_URL, OPT_OUT_URL, coreEnvironment);
+        var payload = generateBasicPayload();
+        var envOverrides = new HashMap<>(payload.getEnvOverrides());
+        envOverrides.put(PolicyValidator.ENV_ENVIRONMENT, "local");
+        envOverrides.put(PolicyValidator.ENV_CORE_ENDPOINT, givenCoreUrl);
+        var newPayload = payload.toBuilder()
+                .envOverrides(envOverrides)
+                .build();
+
+        var e = assertThrows(AttestationClientException.class, () -> validator.validate(newPayload));
+        assertEquals(AttestationFailure.UNKNOWN_ATTESTATION_URL, e.getAttestationFailure());
+        assertEquals("The given attestation URL is unknown. Given URL: " + givenCoreUrl, e.getMessage());
+    }
+
+    @Test
+    public void testValidationFailure_DeclaredLocalSkipValidationsNotAllowed() {
+        var validator = new PolicyValidator(ATTESTATION_URL, OPT_OUT_URL, Environment.Integration);
+        var payload = generateBasicPayload();
+        var envOverrides = new HashMap<>(payload.getEnvOverrides());
+        envOverrides.put(PolicyValidator.ENV_ENVIRONMENT, "local");
+        envOverrides.put(PolicyValidator.ENV_SKIP_VALIDATIONS, "true");
+        var newPayload = payload.toBuilder()
+                .envOverrides(envOverrides)
+                .build();
+
+        var e = assertThrows(AttestationClientException.class, () -> validator.validate(newPayload));
+        assertEquals(AttestationFailure.BAD_FORMAT, e.getAttestationFailure());
+        assertTrue(e.getMessage().startsWith("More env overrides than allowed."));
     }
 
     @ParameterizedTest(name = "{0}")
