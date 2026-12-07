@@ -155,7 +155,7 @@ public class PolicyValidatorTest {
 
     @Test
     public void verifyDifferentEnclaveId_DebugMode() throws AttestationException {
-        var validator = new PolicyValidator(ATTESTATION_URL, OPT_OUT_URL, Environment.Production);
+        var validator = new PolicyValidator(ATTESTATION_URL, OPT_OUT_URL, Environment.Integration);
         var payload1 = generateBasicPayload();
         var enclaveId1 = validator.validate(payload1);
 
