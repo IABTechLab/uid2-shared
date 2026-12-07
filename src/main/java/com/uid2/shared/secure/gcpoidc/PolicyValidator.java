@@ -5,6 +5,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.uid2.shared.Utils;
 import com.uid2.shared.secure.AttestationClientException;
+import com.uid2.shared.secure.Environment;
 import com.uid2.shared.secure.AttestationException;
 import com.uid2.shared.secure.AttestationFailure;
 import org.apache.commons.collections4.CollectionUtils;

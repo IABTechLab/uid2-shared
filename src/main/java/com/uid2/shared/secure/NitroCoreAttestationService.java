@@ -1,6 +1,5 @@
 package com.uid2.shared.secure;
 
-import com.uid2.shared.secure.gcpoidc.Environment;
 import com.uid2.shared.secure.nitro.AttestationDocument;
 import com.uid2.shared.secure.nitro.AttestationRequest;
 
