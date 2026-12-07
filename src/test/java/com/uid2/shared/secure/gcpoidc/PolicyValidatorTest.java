@@ -1,6 +1,7 @@
 package com.uid2.shared.secure.gcpoidc;
 
 import com.uid2.shared.secure.AttestationClientException;
+import com.uid2.shared.secure.Environment;
 import com.uid2.shared.secure.AttestationException;
 import com.uid2.shared.secure.AttestationFailure;
 import org.junit.jupiter.api.Test;

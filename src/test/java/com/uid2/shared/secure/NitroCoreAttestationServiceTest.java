@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class NitroCoreAttestationServiceTest {
     private static final String ATTESTATION_URL = "https://core.example.com";
+    // All zeros, as Nitro reports for a debug-mode enclave
     private static final byte[] PCR0 = new byte[48];
     private static final AtomicLong SERIAL = new AtomicLong(1);
 
@@ -131,12 +132,27 @@ public class NitroCoreAttestationServiceTest {
         assertEquals(AttestationFailure.BAD_FORMAT, attest(signDocument(doc, leafKey)).getFailure());
     }
 
+    @Test
+    void rejectsRegisteredDebugEnclaveOnlyInProd() throws Exception {
+        KeyPair leafKey = newKeyPair();
+        X509Certificate leaf = issue("CN=test-leaf", leafKey, "CN=test-intermediate", intermediateKey, false, notExpired());
+        byte[] request = signDocument(document(leaf, List.of(root, intermediate)), leafKey);
+
+        assertEquals(AttestationFailure.BAD_FORMAT, attest(request, Environment.Production).getFailure());
+        assertTrue(attest(request, Environment.Integration).isSuccess());
+        assertTrue(attest(request, null).isSuccess());
+    }
+
     private static AttestationResult attest(X509Certificate leaf, KeyPair leafKey, List<X509Certificate> cabundle) throws Exception {
         return attest(signDocument(document(leaf, cabundle), leafKey));
     }
 
     private static AttestationResult attest(byte[] request) {
-        NitroCoreAttestationService service = new NitroCoreAttestationService(() -> root, ATTESTATION_URL);
+        return attest(request, null);
+    }
+
+    private static AttestationResult attest(byte[] request, Environment coreEnvironment) {
+        NitroCoreAttestationService service = new NitroCoreAttestationService(() -> root, ATTESTATION_URL, coreEnvironment);
         service.addIdentifier(NitroEnclaveIdentifier.fromRaw(PCR0));
 
         AtomicReference<AttestationResult> result = new AtomicReference<>();
