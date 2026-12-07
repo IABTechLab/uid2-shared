@@ -1,6 +1,7 @@
 package com.uid2.shared.secure.gcpoidc;
 
 import com.uid2.shared.secure.AttestationClientException;
+import com.uid2.shared.secure.Environment;
 import com.uid2.shared.secure.AttestationException;
 import com.uid2.shared.secure.AttestationFailure;
 import org.junit.jupiter.api.Test;
@@ -157,7 +158,7 @@ public class PolicyValidatorTest {
 
     @Test
     public void verifyDifferentEnclaveId_DebugMode() throws AttestationException {
-        var validator = new PolicyValidator(ATTESTATION_URL, OPT_OUT_URL, Environment.Production);
+        var validator = new PolicyValidator(ATTESTATION_URL, OPT_OUT_URL, Environment.Integration);
         var payload1 = generateBasicPayload();
         var enclaveId1 = validator.validate(payload1);
 
