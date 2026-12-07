@@ -98,25 +98,27 @@ public class PolicyValidator implements IPolicyValidator {
     @Override
     public String validate(TokenPayload payload) throws AttestationException {
         checkRegion(payload);
-        var isDebugMode = checkConfidentialSpace(payload);
+        checkConfidentialSpace(payload);
         var digest = checkWorkload(payload);
         checkCmdOverrides(payload);
         var env = checkEnvOverrides(payload);
-        return generateEnclaveId(isDebugMode, digest, env);
+        return generateEnclaveId(payload.isDebugMode(), digest, env);
     }
 
-    private boolean checkConfidentialSpace(TokenPayload payload) throws AttestationException{
+    private void checkConfidentialSpace(TokenPayload payload) throws AttestationException{
         if(!payload.isConfidentialSpaceSW()){
             throw new AttestationClientException("Unexpected SW_NAME: " + payload.getSwName(), AttestationFailure.BAD_FORMAT);
         }
-        var isDebugMode = payload.isDebugMode();
-        if(isDebugMode && this.coreEnvironment == Environment.Production){
-            throw new AttestationClientException("Confidential space debug image is not allowed in production. dbgstat: " + payload.getDbgStat(), AttestationFailure.BAD_FORMAT);
+        if(payload.isDebugMode()){
+            if(this.coreEnvironment == Environment.Production){
+                throw new AttestationClientException("Confidential space debug image is not allowed in production. dbgstat: " + payload.getDbgStat(), AttestationFailure.BAD_FORMAT);
+            }
+            // Debug images have no support attributes, so they are never STABLE
+            return;
         }
-        if(!isDebugMode && !payload.isStableVersion()){
+        if(!payload.isStableVersion()){
             throw new AttestationClientException("Confidential space image version is not stable.", AttestationFailure.BAD_FORMAT);
         }
-        return isDebugMode;
     }
 
     private static String checkWorkload(TokenPayload payload) throws AttestationException{
