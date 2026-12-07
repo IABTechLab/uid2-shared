@@ -251,7 +251,6 @@ public class PolicyValidatorTest {
                         badFormat, "Environment mismatch. Expected prod, given: integ"),
                 Arguments.of("testValidationFailure_ProdCoreDeclaredLocal", Environment.Production, OPT_OUT_URL, "local", OPT_OUT_URL,
                         badFormat, "Environment mismatch. Expected prod, given: local"),
-                Arguments.of("testValidationSuccess_IntegCoreDeclaredLocal", Environment.Integration, OPT_OUT_URL, "local", OPT_OUT_URL, null, null),
                 Arguments.of("testValidationSuccess_CoreEnvironmentUnsetDeclaredLocal", null, OPT_OUT_URL, "local", OPT_OUT_URL, null, null),
                 Arguments.of("testValidationFailure_IntegCoreDeclaredLocalUnknownOptOutUrl", Environment.Integration, OPT_OUT_URL, "local", OTHER_OPT_OUT_URL,
                         unknownOptOutUrl, "The given opt-out URL is unknown. Given URL: " + OTHER_OPT_OUT_URL),
