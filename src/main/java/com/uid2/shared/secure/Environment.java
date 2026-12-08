@@ -1,4 +1,4 @@
-package com.uid2.shared.secure.gcpoidc;
+package com.uid2.shared.secure;
 
 import com.google.common.base.Strings;
 import lombok.Getter;
@@ -10,7 +10,8 @@ import java.util.stream.Stream;
 
 public enum Environment {
     Production("prod"),
-    Integration("integ");
+    Integration("integ"),
+    Local("local");
 
     @Getter
     private String name;

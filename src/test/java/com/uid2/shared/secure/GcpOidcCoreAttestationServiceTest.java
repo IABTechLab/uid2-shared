@@ -194,6 +194,38 @@ public class GcpOidcCoreAttestationServiceTest {
         attest(provider, ar -> assertTrue(ar.result().getAttestationDetails().isEmpty()));
     }
 
+    @Test
+    public void testDebugModeRejectedInProdEvenWhenRegistered() throws AttestationException {
+        var debugPayload = TokenPayload.builder()
+                .gceZone("us-west1-b")
+                .dbgStat("enabled")
+                .swName("CONFIDENTIAL_SPACE")
+                .csSupportedAttributes(List.of("LATEST", "STABLE", "USABLE"))
+                .workloadImageDigest("sha256:b5a2c96250612366ea272ffac6d9744aaf4b45aacd96aa7cfcb931ee3b558259")
+                .restartPolicy("Never")
+                .envOverrides(Map.of(
+                        PolicyValidator.ENV_ENVIRONMENT, "prod",
+                        PolicyValidator.ENV_OPERATOR_API_KEY_SECRET_NAME, "projects/123/secrets/key/versions/1"
+                ))
+                .build();
+        when(alwaysPassTokenValidator.validate(any())).thenReturn(debugPayload);
+        var debugEnclaveId = new PolicyValidator("https://core.example.com", "https://optout.example.com", null).validate(debugPayload);
+
+        var integProvider = new GcpOidcCoreAttestationService(alwaysPassTokenValidator,
+                List.of(new PolicyValidator("https://core.example.com", "https://optout.example.com", null)));
+        integProvider.registerEnclave(debugEnclaveId);
+        attest(integProvider, ar -> assertTrue(ar.result().isSuccess()));
+
+        var prodProvider = new GcpOidcCoreAttestationService(alwaysPassTokenValidator,
+                List.of(new PolicyValidator("https://core.example.com", "https://optout.example.com", Environment.Production)));
+        prodProvider.registerEnclave(debugEnclaveId);
+        attest(prodProvider, ar -> {
+            assertTrue(ar.succeeded());
+            assertFalse(ar.result().isSuccess());
+            assertEquals(AttestationFailure.BAD_FORMAT, ar.result().getFailure());
+        });
+    }
+
     private static void attest(ICoreAttestationService provider, Handler<AsyncResult<AttestationResult>> handler) {
         provider.attest(
                 ATTESTATION_REQUEST.getBytes(StandardCharsets.UTF_8),
