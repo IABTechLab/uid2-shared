@@ -20,6 +20,8 @@ public class AuthorizableStore<T extends IAuthorizable> {
     private static final Pattern KEY_PATTERN = Pattern.compile("(?:UID2|EUID)-[CO]-[LTIP]-([0-9]+)-.{6}\\..{38}");
     private static final KeyHasher KEY_HASHER = new KeyHasher();
     private static final int CACHE_MAX_SIZE = 100_000;
+    // Well above any real key (~65 chars); bounds the hashing work an unauthenticated value can cause.
+    static final int MAX_KEY_LENGTH = 128;
 
     private final AtomicReference<AuthorizableStoreSnapshot> authorizables;
     private final Cache<String, String> keyToHashCache;
@@ -43,11 +45,10 @@ public class AuthorizableStore<T extends IAuthorizable> {
 
     public void refresh(Collection<T> authorizablesToRefresh) {
         authorizables.set(new AuthorizableStoreSnapshot(authorizablesToRefresh));
-        invalidateInvalidKeys();
     }
 
     public T getAuthorizableByKey(String key) {
-        if (key == null) {
+        if (key == null || key.length() > MAX_KEY_LENGTH) {
             return null;
         }
 
@@ -56,7 +57,7 @@ public class AuthorizableStore<T extends IAuthorizable> {
         String cachedHash = keyToHashCache.getIfPresent(key);
         keyToHashTotalCounter.increment();
         if (cachedHash != null) {
-            return cachedHash.isBlank() ? null : latest.getAuthorizableByHash(wrapHashToByteBuffer(cachedHash));
+            return latest.getAuthorizableByHash(wrapHashToByteBuffer(cachedHash));
         } else {
             keyToHashMissCounter.increment();
         }
@@ -65,7 +66,9 @@ public class AuthorizableStore<T extends IAuthorizable> {
         List<byte[]> salts = siteId == null ? latest.getSalts() : latest.getSaltsBySiteId(siteId);
         T authorizable = getAuthorizable(key, salts, latest);
 
-        keyToHashCache.put(key, authorizable == null ? "" : authorizable.getKeyHash());
+        if (authorizable != null) {
+            keyToHashCache.put(key, authorizable.getKeyHash());
+        }
 
         return authorizable;
     }
@@ -99,16 +102,6 @@ public class AuthorizableStore<T extends IAuthorizable> {
         return Caffeine.newBuilder()
                 .maximumSize(CACHE_MAX_SIZE)
                 .build();
-    }
-
-    private void invalidateInvalidKeys() {
-        List<String> invalidKeys = keyToHashCache.asMap()
-                .entrySet()
-                .stream()
-                .filter(entry -> entry.getValue().isBlank())
-                .map(Map.Entry::getKey)
-                .collect(Collectors.toList());
-        invalidKeys.forEach(keyToHashCache::invalidate);
     }
 
     private ByteBuffer wrapHashToByteBuffer(String hash) {

@@ -105,6 +105,39 @@ public class AuthorizableStoreTest {
     }
 
     @Test
+    public void getAuthorizableByKey_doesNotCacheOversizedKeys() throws Exception {
+        Cache<String, String> cache = getKeyToHashCache();
+
+        for (int i = 0; i < 10_000; i++) {
+            assertNull(clientKeyStore.getAuthorizableByKey(oversizedKey(i)));
+        }
+
+        assertEquals(0, cache.estimatedSize());
+    }
+
+    @Test
+    public void getAuthorizableByKey_doesNotCacheUnknownKeys() throws Exception {
+        Cache<String, String> cache = getKeyToHashCache();
+
+        for (int i = 0; i < 10_000; i++) {
+            String key = "UID2-C-L-11-" + i + "-" + "x".repeat(AuthorizableStore.MAX_KEY_LENGTH - 20);
+            assertNull(clientKeyStore.getAuthorizableByKey(key));
+        }
+        assertNull(clientKeyStore.getAuthorizableByKey("x".repeat(AuthorizableStore.MAX_KEY_LENGTH)));
+
+        assertEquals(0, cache.estimatedSize());
+    }
+
+    @Test
+    public void getAuthorizableByKey_cachesValidKeys() throws Exception {
+        Cache<String, String> cache = getKeyToHashCache();
+
+        clientKeyStore.getAuthorizableByKey(SITE_11_CLIENT_KEY);
+
+        assertEquals(clients.get(0).getKeyHash(), cache.getIfPresent(SITE_11_CLIENT_KEY));
+    }
+
+    @Test
     public void getAuthorizableByHash_returnsClientKey_withValidKeyHash() {
         String client1KeyHash = clientKeyStore.getAuthorizableByKey(SITE_11_CLIENT_KEY).getKeyHash();
         ClientKey client = clientKeyStore.getAuthorizableByHash(client1KeyHash);
@@ -145,9 +178,7 @@ public class AuthorizableStoreTest {
 
     @Test
     public void refresh_returnsPreviouslyInvalidClients_afterRefresh() throws Exception {
-        Field cacheField = clientKeyStore.getClass().getDeclaredField("keyToHashCache");
-        cacheField.setAccessible(true);
-        Cache<String, String> cache = (Cache<String, String>) cacheField.get(clientKeyStore);
+        Cache<String, String> cache = getKeyToHashCache();
 
         clientKeyStore.getAuthorizableByKey(SITE_11_CLIENT_KEY);
 
@@ -170,7 +201,7 @@ public class AuthorizableStoreTest {
                 () -> assertAll(
                         "refresh returns previously invalid clients after refresh - invalid values were previously invalid",
                         () -> assertNull(invalidClientKey),
-                        () -> assertEquals("", invalidCacheValue)
+                        () -> assertNull(invalidCacheValue)
                 ),
                 () -> assertAll(
                         "refresh returns previously invalid clients after refresh - invalid values are now valid",
@@ -182,6 +213,17 @@ public class AuthorizableStoreTest {
                         () -> assertEquals(clients.get(0).getKeyHash(), existingCacheValue)
                 )
         );
+    }
+
+    @SuppressWarnings("unchecked")
+    private Cache<String, String> getKeyToHashCache() throws Exception {
+        Field cacheField = clientKeyStore.getClass().getDeclaredField("keyToHashCache");
+        cacheField.setAccessible(true);
+        return (Cache<String, String>) cacheField.get(clientKeyStore);
+    }
+
+    private static String oversizedKey(int i) {
+        return "UID2-C-L-11-" + i + "-" + "x".repeat(8 * 1024);
     }
 
     private ClientKey createClientKey(KeyHashResult khr, String name, int siteId, String keyId) {
